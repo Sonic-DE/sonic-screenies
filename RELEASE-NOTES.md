@@ -21,7 +21,6 @@ Screenies is SonicDE's screenshot and screen recording app: capture your whole s
 - Screenshot keyboard shortcuts, such as the Print Screen key, work again.
 - The Screenies window no longer shows up in your full-screen screenshots.
 - Capturing a window with see-through areas no longer includes the content behind it.
-- Behind the scenes: updated to build against SonicDE 6.8.0 and a version number update.
 
 ## 6.7.5.2 (2026-09-20)
 
@@ -33,7 +32,7 @@ Screenies is SonicDE's screenshot and screen recording app: capture your whole s
 
 ## 6.7.5 (2026-09-12)
 
-- Behind the scenes: version number update.
+No SonicDE-specific changes in this release; it brings the package up to date with upstream.
 
 ## 6.7.4.2 (2026-08-23)
 
