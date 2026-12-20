@@ -7,6 +7,7 @@
 #include <QPainter>
 #include <QRegion>
 #include <QSysInfo>
+#include <QThread>
 
 #include <xcb/composite.h>
 #include <xcb/shape.h>
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace X11 {
@@ -51,6 +53,205 @@ namespace {
             id = candidate;
             return true;
         }
+        // SonicWin redirects the WM frame hierarchy, not necessarily each
+        // client separately, so fall back to the nearest redirected ancestor.
+        bool nameNearest()
+        {
+            for (int depth = 0; !name(); ++depth) {
+                Reply<xcb_query_tree_reply_t> tree(xcb_query_tree_reply(connection,
+                    xcb_query_tree(connection, window), nullptr));
+                if (depth >= 64 || !tree || tree->parent == tree->root || tree->parent == XCB_NONE) {
+                    return false;
+                }
+                window = tree->parent;
+            }
+            return true;
+        }
+    };
+
+    bool isVisible(xcb_connection_t* connection, xcb_window_t window)
+    {
+        Reply<xcb_get_window_attributes_reply_t> attributes(xcb_get_window_attributes_reply(connection,
+            xcb_get_window_attributes(connection, window), nullptr));
+        return attributes && attributes->map_state == XCB_MAP_STATE_VIEWABLE && attributes->_class == XCB_WINDOW_CLASS_INPUT_OUTPUT;
+    }
+
+    xcb_window_t topLevelWindow(xcb_connection_t* connection, xcb_window_t window)
+    {
+        for (int depth = 0; depth < 64; ++depth) {
+            Reply<xcb_query_tree_reply_t> tree(xcb_query_tree_reply(connection,
+                xcb_query_tree(connection, window), nullptr));
+            if (!tree || tree->parent == XCB_NONE) {
+                return XCB_NONE;
+            }
+            if (tree->parent == tree->root) {
+                return window;
+            }
+            window = tree->parent;
+        }
+        return XCB_NONE;
+    }
+
+    QRect outerRect(const xcb_get_geometry_reply_t& geometry)
+    {
+        return QRect(geometry.x, geometry.y, geometry.width + 2 * geometry.border_width, geometry.height + 2 * geometry.border_width);
+    }
+
+    // The area a child of the root covers, in root coordinates.
+    QRegion coveredRegion(xcb_connection_t* connection, xcb_window_t window, const xcb_get_geometry_reply_t& geometry)
+    {
+        const auto* shape = xcb_get_extension_data(connection, &xcb_shape_id);
+        Reply<xcb_shape_get_rectangles_reply_t> bounds;
+        if (shape && shape->present) {
+            bounds.reset(xcb_shape_get_rectangles_reply(connection,
+                xcb_shape_get_rectangles(connection, window, XCB_SHAPE_SK_BOUNDING), nullptr));
+        }
+        if (!bounds) {
+            return outerRect(geometry);
+        }
+        QRegion region;
+        const auto* rectangles = xcb_shape_get_rectangles_rectangles(bounds.get());
+        for (int i = 0; i < xcb_shape_get_rectangles_rectangles_length(bounds.get()); ++i) {
+            region += QRect(rectangles[i].x, rectangles[i].y, rectangles[i].width, rectangles[i].height);
+        }
+        return region.translated(geometry.x + geometry.border_width, geometry.y + geometry.border_width) & outerRect(geometry);
+    }
+
+    // Gives a window its own backing store while no compositor does. The X
+    // server fills that store from the screen, so everything that isn't this
+    // window's is cleared and repainted before anyone can read it.
+    class TemporaryRedirection {
+    public:
+        TemporaryRedirection(xcb_connection_t* connection, xcb_window_t window)
+            : m_connection(connection)
+            , m_window(window)
+        {
+            xcb_grab_server(connection);
+            QRegion hidden;
+            m_isolated = redirect(hidden);
+            xcb_ungrab_server(connection);
+            xcb_flush(connection);
+            if (m_isolated && !hidden.isEmpty()) {
+                // Nothing announces that the window has finished repainting.
+                QThread::msleep(300);
+            }
+        }
+        ~TemporaryRedirection()
+        {
+            if (m_redirected) {
+                xcb_composite_unredirect_window(m_connection, m_window, XCB_COMPOSITE_REDIRECT_AUTOMATIC);
+                xcb_flush(m_connection);
+            }
+        }
+        Q_DISABLE_COPY_MOVE(TemporaryRedirection)
+
+        bool isIsolated() const
+        {
+            return m_isolated;
+        }
+
+    private:
+        bool redirect(QRegion& hidden)
+        {
+            Reply<xcb_get_geometry_reply_t> geometry(xcb_get_geometry_reply(m_connection,
+                xcb_get_geometry(m_connection, m_window), nullptr));
+            if (!geometry || !isVisible(m_connection, m_window)) {
+                return false;
+            }
+            Reply<xcb_get_geometry_reply_t> root(xcb_get_geometry_reply(m_connection,
+                xcb_get_geometry(m_connection, geometry->root), nullptr));
+            Reply<xcb_query_tree_reply_t> siblings(xcb_query_tree_reply(m_connection,
+                xcb_query_tree(m_connection, geometry->root), nullptr));
+            if (!root || !siblings) {
+                return false;
+            }
+            QRegion visible = coveredRegion(m_connection, m_window, *geometry) & QRect(0, 0, root->width, root->height);
+            // Children are listed from bottom to top.
+            const auto* children = xcb_query_tree_children(siblings.get());
+            bool above = false;
+            for (int i = 0; i < xcb_query_tree_children_length(siblings.get()); ++i) {
+                if (children[i] == m_window) {
+                    above = true;
+                } else if (above && isVisible(m_connection, children[i])) {
+                    Reply<xcb_get_geometry_reply_t> other(xcb_get_geometry_reply(m_connection,
+                        xcb_get_geometry(m_connection, children[i]), nullptr));
+                    if (!other) {
+                        return false;
+                    }
+                    visible -= coveredRegion(m_connection, children[i], *other);
+                }
+            }
+            if (!above) {
+                return false;
+            }
+
+            Reply<xcb_generic_error_t> error(xcb_request_check(m_connection,
+                xcb_composite_redirect_window_checked(m_connection, m_window, XCB_COMPOSITE_REDIRECT_AUTOMATIC)));
+            if (error) {
+                return false;
+            }
+            m_redirected = true;
+            Pixmap pixmap{m_connection, m_window};
+            if (!pixmap.name()) {
+                return false;
+            }
+            const auto outer = outerRect(*geometry);
+            hidden = QRegion(outer) - visible;
+            if (hidden.isEmpty()) {
+                return true;
+            }
+            const uint32_t black = 0;
+            const auto gc = xcb_generate_id(m_connection);
+            xcb_create_gc(m_connection, gc, pixmap.id, XCB_GC_FOREGROUND, &black);
+            bool cleared = true;
+            for (const auto& rect : hidden.translated(-outer.topLeft())) {
+                const xcb_rectangle_t rectangle = {int16_t(rect.x()), int16_t(rect.y()), uint16_t(rect.width()), uint16_t(rect.height())};
+                Reply<xcb_generic_error_t> fillError(xcb_request_check(m_connection,
+                    xcb_poly_fill_rectangle_checked(m_connection, pixmap.id, gc, 1, &rectangle)));
+                cleared = cleared && !fillError;
+            }
+            xcb_free_gc(m_connection, gc);
+            if (cleared) {
+                repaint(m_window, outer.topLeft() + QPoint(geometry->border_width, geometry->border_width), hidden);
+            }
+            return cleared;
+        }
+
+        // Clearing an area paints only that window's own background, so each
+        // descendant needs its own request.
+        void repaint(xcb_window_t window, QPoint origin, const QRegion& hidden, int depth = 0)
+        {
+            Reply<xcb_get_geometry_reply_t> geometry(xcb_get_geometry_reply(m_connection,
+                xcb_get_geometry(m_connection, window), nullptr));
+            if (depth >= 64 || !geometry || !isVisible(m_connection, window)) {
+                return;
+            }
+            const auto area = hidden & QRect(origin, QSize(geometry->width, geometry->height));
+            if (area.isEmpty()) {
+                return;
+            }
+            for (const auto& rect : area.translated(-origin)) {
+                xcb_clear_area(m_connection, true, window, rect.x(), rect.y(), rect.width(), rect.height());
+            }
+            Reply<xcb_query_tree_reply_t> tree(xcb_query_tree_reply(m_connection,
+                xcb_query_tree(m_connection, window), nullptr));
+            if (!tree) {
+                return;
+            }
+            const auto* children = xcb_query_tree_children(tree.get());
+            for (int i = 0; i < xcb_query_tree_children_length(tree.get()); ++i) {
+                Reply<xcb_get_geometry_reply_t> child(xcb_get_geometry_reply(m_connection,
+                    xcb_get_geometry(m_connection, children[i]), nullptr));
+                if (child) {
+                    repaint(children[i], origin + QPoint(child->x + child->border_width, child->y + child->border_width), area, depth + 1);
+                }
+            }
+        }
+
+        xcb_connection_t* m_connection;
+        xcb_window_t m_window;
+        bool m_redirected = false;
+        bool m_isolated = false;
     };
 
     WindowImage readWindow(xcb_connection_t* connection, xcb_window_t window)
@@ -72,16 +273,8 @@ namespace {
         }
 
         Pixmap pixmap{connection, window};
-        for (int depth = 0; !pixmap.name(); ++depth) {
-            // SonicWin redirects the WM frame hierarchy, not necessarily each
-            // client separately. Read that existing isolated backing store, never
-            // the root or a newly-created redirection with undefined initial data.
-            Reply<xcb_query_tree_reply_t> tree(xcb_query_tree_reply(connection,
-                xcb_query_tree(connection, pixmap.window), nullptr));
-            if (depth >= 64 || !tree || tree->parent == tree->root || tree->parent == XCB_NONE) {
-                return {};
-            }
-            pixmap.window = tree->parent;
+        if (!pixmap.nameNearest()) {
+            return {};
         }
 
         Reply<xcb_get_geometry_reply_t> sourceGeometry(xcb_get_geometry_reply(connection,
@@ -212,6 +405,17 @@ WindowImage captureWindow(xcb_connection_t* connection, xcb_window_t window, boo
         xcb_composite_query_version(connection, 0, 4), nullptr));
     if (!version || (version->major_version == 0 && version->minor_version < 2)) {
         return {};
+    }
+    const auto topLevel = topLevelWindow(connection, window);
+    if (topLevel == XCB_NONE || !isVisible(connection, window)) {
+        return {};
+    }
+    std::optional<TemporaryRedirection> redirection;
+    if (!Pixmap{connection, includeDecorations ? topLevel : window}.nameNearest()) {
+        redirection.emplace(connection, topLevel);
+        if (!redirection->isIsolated()) {
+            return {};
+        }
     }
     auto client = readWindow(connection, window);
     if (client.image.isNull() || !includeDecorations) {

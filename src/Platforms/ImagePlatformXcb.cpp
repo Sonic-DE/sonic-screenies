@@ -516,10 +516,11 @@ void ImagePlatformXcb::grabCurrentScreen(bool includePointer)
 }
 
 namespace {
+// SonicWin only offers this service while compositing is on.
 bool hasCompositorCapture()
 {
     const auto interface = QDBusConnection::sessionBus().interface();
-    return interface && (interface->isServiceRegistered(QStringLiteral("org.kde.KWin.ScreenShot2")).value() || interface->isServiceRegistered(QStringLiteral("org.kde.KWin")).value());
+    return interface && interface->isServiceRegistered(QStringLiteral("org.kde.KWin.ScreenShot2")).value();
 }
 }
 

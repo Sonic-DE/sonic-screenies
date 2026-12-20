@@ -15,8 +15,8 @@ struct WindowImage {
 };
 
 // Reads only the selected window and its WM frame, never the root drawable.
-// An unavailable isolated backing pixmap is a capture failure, not permission
-// to substitute a crop of the desktop.
+// Without a compositor the window is isolated for the moment of the capture; if
+// that isn't possible, the capture fails instead of cropping the desktop.
 WindowImage captureWindow(xcb_connection_t* connection, xcb_window_t window, bool includeDecorations);
 
 } // namespace X11

@@ -86,7 +86,8 @@ private Q_SLOTS:
     void frameHierarchyRetainsClientAlpha();
     void preservesWindowOpacity();
     void shapedCornersRemainTransparent();
-    void invalidUnmappedAndUnredirectedWindowsFailClosed();
+    void unredirectedWindowIsCapturedAlone();
+    void invalidAndUnmappedWindowsFailClosed();
 
 private:
     xcb_connection_t* connection = nullptr;
@@ -220,7 +221,51 @@ void X11WindowCaptureTest::shapedCornersRemainTransparent()
     QCOMPARE(capture.image.pixel(10, 8), qRgb(255, 0, 0));
 }
 
-void X11WindowCaptureTest::invalidUnmappedAndUnredirectedWindowsFailClosed()
+void X11WindowCaptureTest::unredirectedWindowIsCapturedAlone()
+{
+    // As when SonicWin isn't compositing: a frame partly off the screen and
+    // partly covered, with a client inside it.
+    Window behind(connection, screen, screen->root, QRect(0, 0, 200, 200), false, false);
+    QVERIFY(behind.valid);
+    behind.fill(0xff0000, QSize(200, 200));
+    Window frame(connection, screen, screen->root, QRect(-10, 20, 90, 70), false, false);
+    QVERIFY(frame.valid);
+    Window client(connection, screen, frame.id, QRect(5, 5, 80, 60), false, false);
+    QVERIFY(client.valid);
+    const uint32_t green = 0x00ff00;
+    xcb_change_window_attributes(connection, client.id, XCB_CW_BACK_PIXEL, &green);
+    frame.fill(0x0000ff, QSize(90, 70));
+    client.fill(0x0000ff, QSize(80, 60));
+    // A shaped frame must not let the desktop show through at its corners.
+    const xcb_rectangle_t frameShape = {0, 0, 90, 60};
+    xcb_shape_rectangles(connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_BOUNDING, XCB_CLIP_ORDERING_UNSORTED,
+        frame.id, 0, 0, 1, &frameShape);
+    Window covering(connection, screen, screen->root, QRect(40, 30, 100, 20), false, false);
+    QVERIFY(covering.valid);
+    covering.fill(0xff0000, QSize(100, 20));
+
+    for (const bool decorations : {false, true}) {
+        const auto capture = X11::captureWindow(connection, client.id, decorations);
+        QVERIFY(!capture.image.isNull());
+        QCOMPARE(capture.position, decorations ? QPoint(-10, 20) : QPoint(-5, 25));
+        QCOMPARE(capture.image.size(), decorations ? QSize(90, 70) : QSize(80, 60));
+        const auto pixel = [&capture](int x, int y) { return capture.image.pixel(QPoint(x, y) - capture.position); };
+        QCOMPARE(pixel(20, 30), qRgb(0, 0, 255));
+        QCOMPARE(pixel(50, 35), qRgb(0, 255, 0)); // Was covered, so it repainted.
+        QCOMPARE(pixel(-2, 30), qRgb(0, 255, 0)); // Was off the screen.
+        for (int y = 0; y < capture.image.height(); ++y) {
+            for (int x = 0; x < capture.image.width(); ++x) {
+                QCOMPARE(qRed(capture.image.pixel(x, y)), 0);
+            }
+        }
+        const auto pixmap = xcb_generate_id(connection);
+        auto* error = xcb_request_check(connection, xcb_composite_name_window_pixmap_checked(connection, frame.id, pixmap));
+        QVERIFY(error); // The window isn't left redirected.
+        std::free(error);
+    }
+}
+
+void X11WindowCaptureTest::invalidAndUnmappedWindowsFailClosed()
 {
     QVERIFY(X11::captureWindow(connection, XCB_NONE, true).image.isNull());
     QVERIFY(X11::captureWindow(connection, screen->root, true).image.isNull());
@@ -229,8 +274,8 @@ void X11WindowCaptureTest::invalidUnmappedAndUnredirectedWindowsFailClosed()
     Window target(connection, screen, screen->root, QRect(20, 30, 31, 17), false, false);
     QVERIFY(target.valid);
     target.fill(0x0000ff, QSize(31, 17));
-    QVERIFY(X11::captureWindow(connection, target.id, false).image.isNull());
     xcb_unmap_window(connection, target.id);
+    QVERIFY(X11::captureWindow(connection, target.id, false).image.isNull());
     QVERIFY(X11::captureWindow(connection, target.id, true).image.isNull());
 }
 
