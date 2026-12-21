@@ -76,7 +76,7 @@ def main():
         if not env.get("DBUS_SESSION_BUS_ADDRESS"):
             raise RuntimeError("Private D-Bus session was not established")
         read_fd, write_fd = os.pipe()
-        display = subprocess.Popen([args.xvfb, "-displayfd", str(write_fd), "-screen", "0", "1024x768x24", "-ac", "-nolisten", "tcp"],
+        display = subprocess.Popen([args.xvfb, "-displayfd", str(write_fd), "-screen", "0", "1280x1024x24", "-ac", "-nolisten", "tcp"],
                                    env=env, pass_fds=[write_fd])
         os.close(write_fd)
         compositor = None
