@@ -6,6 +6,7 @@ Screenies is SonicDE's screenshot and screen recording app: capture your whole s
 
 - Starting Screenies from a terminal or launcher with a capture option, such as `sonic-screenies -r`, takes the screenshot again instead of waiting with nothing on screen.
 - Capturing a window works again while desktop effects are off, for example while a game has paused them.
+- Behind the scenes: updated for current Qt and FFmpeg versions.
 
 ## 6.8.2 (2026-11-10)
 

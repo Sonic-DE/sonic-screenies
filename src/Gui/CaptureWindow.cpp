@@ -40,7 +40,7 @@ CaptureWindow::CaptureWindow(Mode mode, QScreen *screen, QQmlEngine *engine, QWi
         Qt::Window, // the default window flag
         Qt::FramelessWindowHint,
         Qt::NoDropShadowWindowHint,
-        Qt::MaximizeUsingFullscreenGeometryHint // also use the areas where system UIs are
+        Qt::ExpandedClientAreaHint // also use the areas where system UIs are
     });
 
     setWindowStates(Qt::WindowFullScreen);
@@ -117,7 +117,7 @@ qreal CaptureWindow::maxDevicePixelRatio()
     return s_maxDevicePixelRatio;
 }
 
-void CaptureWindow::setMode(CaptureWindow::Mode mode)
+void CaptureWindow::setMode(CaptureWindow::Mode)
 {
     syncGeometryWithScreen();
     QVariantMap initialProperties = {// Set the parent in initialProperties to avoid having

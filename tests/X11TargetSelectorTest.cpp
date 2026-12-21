@@ -71,7 +71,7 @@ xcb_atom_t internAtom(xcb_connection_t* connection, const char* name, bool onlyI
 {
     const auto cookie = xcb_intern_atom(connection, onlyIfExists, std::strlen(name), name);
     auto reply = xcb_intern_atom_reply(connection, cookie, nullptr);
-    const auto atom = reply ? reply->atom : XCB_ATOM_NONE;
+    const auto atom = reply ? reply->atom : xcb_atom_t(XCB_ATOM_NONE);
     free(reply);
     return atom;
 }

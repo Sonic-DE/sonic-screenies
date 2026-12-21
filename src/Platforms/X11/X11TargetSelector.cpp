@@ -63,7 +63,7 @@ namespace {
         const auto cookie = xcb_intern_atom_unchecked(connection, onlyIfExists, std::strlen(name), name);
         ReplyPtr reply(xcb_intern_atom_reply(connection, cookie, nullptr));
         auto atomReply = reply.get<xcb_intern_atom_reply_t>();
-        return atomReply ? atomReply->atom : XCB_ATOM_NONE;
+        return atomReply ? atomReply->atom : xcb_atom_t(XCB_ATOM_NONE);
     }
 
     bool hasProperty(xcb_connection_t* connection, xcb_window_t window, xcb_atom_t property)

@@ -14,7 +14,7 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
-#include <libavcodec/version_major.h>
+#include <libavcodec/version.h>
 #include <libavformat/avformat.h>
 #include <libavutil/error.h>
 #include <libavutil/mathematics.h>
@@ -76,7 +76,7 @@ namespace {
 
     const AVPixelFormat* supportedPixelFormats(const AVCodec* codec)
     {
-#if LIBAVCODEC_VERSION_MAJOR >= 63
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 13, 100)
         const void* configurations = nullptr;
         if (avcodec_get_supported_config(nullptr, codec, AV_CODEC_CONFIG_PIX_FORMAT, 0, &configurations, nullptr) < 0) {
             return nullptr;

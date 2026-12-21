@@ -481,8 +481,7 @@ bool ExportManager::localSave(const QUrl &url, const QString &suffix)
 
     QFile outputFile(url.toLocalFile());
 
-    outputFile.open(QFile::WriteOnly);
-    if (!writeImage(&outputFile, suffix.toLatin1())) {
+    if (!outputFile.open(QFile::WriteOnly) || !writeImage(&outputFile, suffix.toLatin1())) {
         Q_EMIT errorMessage(i18n("Cannot save screenshot. Error while writing file."));
         return false;
     }
