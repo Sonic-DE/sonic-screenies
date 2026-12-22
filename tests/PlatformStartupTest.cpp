@@ -12,6 +12,7 @@ class PlatformStartupTest : public QObject {
 private Q_SLOTS:
     void acceptsXcbWithEmptySession();
     void acceptsXcbWithX11Session();
+    void acceptsXcbWithStartxSession();
     void rejectsXcbWithWaylandSession();
     void rejectsNativeWaylandPlatform();
     void rejectsOtherPlatforms();
@@ -28,9 +29,15 @@ void PlatformStartupTest::acceptsXcbWithX11Session()
     QCOMPARE(PlatformStartup::isSupportedX11Session(QStringLiteral("xcb"), QStringLiteral("X11")), true);
 }
 
+void PlatformStartupTest::acceptsXcbWithStartxSession()
+{
+    QCOMPARE(PlatformStartup::isSupportedX11Session(QStringLiteral("xcb"), QStringLiteral("tty")), true);
+}
+
 void PlatformStartupTest::rejectsXcbWithWaylandSession()
 {
     QCOMPARE(PlatformStartup::isSupportedX11Session(QStringLiteral("xcb"), QStringLiteral("wayland")), false);
+    QCOMPARE(PlatformStartup::isSupportedX11Session(QStringLiteral("xcb"), QStringLiteral("Wayland")), false);
 }
 
 void PlatformStartupTest::rejectsNativeWaylandPlatform()

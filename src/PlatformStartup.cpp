@@ -12,11 +12,8 @@ bool isSupportedX11Session(const QString& platformName, const QString& xdgSessio
     if (platformName != u"xcb"_s) {
         return false;
     }
-    const auto sessionType = xdgSessionType.toLower();
-    if (sessionType.isEmpty() || sessionType == u"x11"_s) {
-        return true;
-    }
-    return false;
+    // startx sessions report "tty"; only XWayland under a Wayland session is unsupported.
+    return xdgSessionType.compare(u"wayland"_s, Qt::CaseInsensitive) != 0;
 }
 
 } // namespace PlatformStartup
