@@ -2,6 +2,10 @@
 
 Screenies is SonicDE's screenshot and screen recording app: capture your whole screen, a window or a region, annotate it and share it.
 
+## Unreleased
+
+- Behind the scenes: dropped the unused image-processing library dependency from builds.
+
 ## 6.8.4 (2026-12-29)
 
 - Starting Screenies from a terminal or launcher with a capture option, such as `sonic-screenies -r`, takes the screenshot again instead of waiting with nothing on screen.
