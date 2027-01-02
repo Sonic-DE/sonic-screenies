@@ -117,10 +117,8 @@ ki18n_wrap_ui(spectacle
     Gui/SettingsDialog/VideoSaveOptions.ui
 )
 
-# Needed to compile with OpenCV
+# Needed for OcrManager exception handling
 target_compile_options (spectacle PRIVATE -fexceptions)
-
-target_include_directories(spectacle PUBLIC ${OpenCV_INCLUDE_DIRS})
 
 target_link_libraries(spectacle PRIVATE
     Qt::Concurrent
@@ -149,7 +147,6 @@ target_link_libraries(spectacle PRIVATE
     KF6::Crash
     KF6::I18nQml
     KQuickImageEditor
-    ${OpenCV_LIBRARIES}
     PkgConfig::TESSERACT
 )
 
